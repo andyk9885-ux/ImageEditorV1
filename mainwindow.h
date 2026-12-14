@@ -7,6 +7,7 @@
 class QAction;
 class QLabel;
 class QScrollArea;
+class ImageTransform;
 
 class MainWindow : public QMainWindow
 {
@@ -30,6 +31,7 @@ private slots:
     void zoomOut();
     void fitToWindow();
     void about();
+    void showGeometryTransform();   // V2：開啟幾何轉換視窗
 
 private:
     void createActions();
@@ -68,4 +70,8 @@ private:
     QAction *m_zoomOutAct = nullptr;
     QAction *m_fitAct = nullptr;
     QAction *m_aboutAct = nullptr;
+    QAction *m_geometryAct = nullptr;   // V2：幾何轉換（選單與工具列共用）
+
+    // V2：可重用的幾何轉換視窗（第一次使用時建立）
+    ImageTransform *m_transformWin = nullptr;
 };

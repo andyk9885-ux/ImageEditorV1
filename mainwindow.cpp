@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "imagetransform.h"
 
 #include <QAction>
 #include <QApplication>
@@ -99,6 +100,12 @@ void MainWindow::createActions()
 
     m_aboutAct = new QAction(tr("關於(&A)"), this);
     connect(m_aboutAct, &QAction::triggered, this, &MainWindow::about);
+
+    // V2：幾何轉換
+    m_geometryAct = new QAction(st->standardIcon(QStyle::SP_FileDialogDetailedView), tr("幾何轉換(&T)..."), this);
+    m_geometryAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
+    m_geometryAct->setStatusTip(tr("開啟幾何轉換視窗：鏡射、旋轉、另存"));
+    connect(m_geometryAct, &QAction::triggered, this, &MainWindow::showGeometryTransform);
 }
 
 void MainWindow::createMenus()
@@ -117,6 +124,8 @@ void MainWindow::createMenus()
     image->addAction(m_flipAct);
     image->addAction(m_grayAct);
     image->addAction(m_invertAct);
+    image->addSeparator();
+    image->addAction(m_geometryAct);
 
     QMenu *view = menuBar()->addMenu(tr("檢視(&V)"));
     view->addAction(m_zoomInAct);
@@ -131,6 +140,7 @@ void MainWindow::createToolBar()
 {
     QToolBar *tb = addToolBar(tr("主工具列"));
     tb->setMovable(false);
+    tb->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);   // 圖示旁顯示文字，「復原」才找得到
     tb->addAction(m_openAct);
     tb->addAction(m_saveAct);
     tb->addSeparator();
@@ -140,6 +150,8 @@ void MainWindow::createToolBar()
     tb->addAction(m_flipAct);
     tb->addAction(m_grayAct);
     tb->addAction(m_invertAct);
+    tb->addSeparator();
+    tb->addAction(m_geometryAct);
     tb->addSeparator();
     tb->addAction(m_exitAct);
 }
@@ -262,6 +274,22 @@ void MainWindow::about()
                        tr("影像編輯器 V1\n以 QMainWindow 與共用 QAction 建立的主視窗骨架。"));
 }
 
+// V2：幾何轉換入口——檢查有圖 → setImage(目前影像) → show，視窗只建立一次
+void MainWindow::showGeometryTransform()
+{
+    if (m_image.isNull()) {
+        QMessageBox::information(this, tr("幾何轉換"), tr("請先開啟一張影像。"));
+        return;
+    }
+    if (!m_transformWin)
+        m_transformWin = new ImageTransform(this);
+
+    m_transformWin->setImage(m_image);   // 每次交接目前影像，避免顯示舊圖；主視窗影像不會被改
+    m_transformWin->show();
+    m_transformWin->raise();
+    m_transformWin->activateWindow();
+}
+
 // ---------- helpers ----------
 
 void MainWindow::applyEdit(const QImage &newImage)
@@ -309,6 +337,7 @@ void MainWindow::updateActions()
     m_zoomInAct->setEnabled(has);
     m_zoomOutAct->setEnabled(has);
     m_fitAct->setEnabled(has);
+    m_geometryAct->setEnabled(has);
     m_undoAct->setEnabled(!m_undoStack.isEmpty());
 }
 

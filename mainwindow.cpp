@@ -203,10 +203,15 @@ void MainWindow::openImage()
     if (path.isEmpty())
         return;
 
+    loadImage(path);
+}
+
+bool MainWindow::loadImage(const QString &path)
+{
     QImage img(path);
     if (img.isNull()) {
         QMessageBox::warning(this, tr("開啟影像"), tr("無法載入 %1").arg(path));
-        return;
+        return false;
     }
     m_image = img.convertToFormat(QImage::Format_ARGB32);
     m_undoStack.clear();
@@ -220,6 +225,7 @@ void MainWindow::openImage()
     refreshView();
     updateActions();
     refreshHistogramWindow();   // V3
+    return true;
 }
 
 void MainWindow::saveImage()

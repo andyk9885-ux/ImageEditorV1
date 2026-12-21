@@ -17,6 +17,9 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
 
+    // 從路徑載入影像（openImage() 與命令列參數共用，也方便自動化測試取畫面）
+    bool loadImage(const QString &path);
+
 protected:
     void closeEvent(QCloseEvent *event) override;
 

@@ -335,7 +335,7 @@ void MainWindow::showHistogram()
         m_histWin->setAlignment(Qt::AlignCenter);
         m_histWin->setStyleSheet("background-color: white;");
     }
-    calcHistogram(m_image);
+    calcHist(m_image);
     m_histWin->setPixmap(QPixmap::fromImage(drawHistogram()));
     m_histWin->adjustSize();
     m_histWin->show();
@@ -456,7 +456,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 // 統計來源一律是原始影像 m_image，不是 refreshView() 裡縮放後的 QPixmap，
 // 所以放大／縮小畫面時直方圖不會改變。
-void MainWindow::calcHistogram(const QImage &image)
+void MainWindow::calcHist(const QImage &image)
 {
     ImageThreshold::histogram(image, m_hist);
 }
@@ -551,7 +551,7 @@ void MainWindow::refreshHistogramWindow()
 {
     if (!m_histWin || !m_histWin->isVisible() || m_image.isNull())
         return;
-    calcHistogram(m_image);
+    calcHist(m_image);
     m_histWin->setPixmap(QPixmap::fromImage(drawHistogram()));
     m_histWin->adjustSize();
 }

@@ -26,10 +26,11 @@ public:
     // 一律以傳進來的原始 QImage 取像素，與顯示用的縮放 QPixmap 無關。
     static void histogram(const QImage &image, int hist[256]);
 
-    // Otsu 自動閥值：在直方圖上找「類間變異數」最大的切點
+    // Otsu 自動閥值：在直方圖上找「類間變異數」最大的切點，
+    // 回傳可直接餵給 binarize() 的門檻 T（即前景的起始灰階）
     static int otsuThreshold(const int hist[256], int totalPixels);
 
-    // 二元閥值化：灰階值 > threshold 畫成白(255)，否則黑(0)
+    // 二元閥值化：依講義定義，灰階值 g >= threshold 畫成白(255)，否則黑(0)
     static QImage binarize(const QImage &image, int threshold);
 
 protected:

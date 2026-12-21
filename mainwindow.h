@@ -44,7 +44,7 @@ private:
     void createStatusBar();
 
     void applyEdit(const QImage &newImage);   // push undo stack + refresh
-    void calcHistogram(const QImage &image);  // V3：統計 256 灰階次數，結果存進 m_hist
+    void calcHist(const QImage &image);       // V3：統計 256 灰階次數，結果存進 m_hist
     QImage drawHistogram() const;             // V3：用 QPainter 把 m_hist 畫成長條圖
     int computeThreshold() const;             // V3：由直方圖求二值化閥值
     QImage makeBinary(const QImage &image, int threshold) const;  // V3：產生二值影像

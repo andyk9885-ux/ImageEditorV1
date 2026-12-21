@@ -120,7 +120,9 @@ int ImageThreshold::otsuThreshold(const int hist[256], int totalPixels)
             best = t;
         }
     }
-    return best;
+    // best 是「背景的最後一個灰階」(g <= best)，而 binarize() 用的是 g >= T，
+    // 所以回傳 best + 1，兩邊的分界才會落在同一條線上。
+    return qMin(best + 1, 255);
 }
 
 QImage ImageThreshold::binarize(const QImage &image, int threshold)
@@ -136,7 +138,7 @@ QImage ImageThreshold::binarize(const QImage &image, int threshold)
         const QRgb *in = reinterpret_cast<const QRgb *>(src.constScanLine(y));
         uchar *o = out.scanLine(y);
         for (int x = 0; x < src.width(); ++x)
-            o[x] = (qGray(in[x]) > threshold) ? 255 : 0;
+            o[x] = (qGray(in[x]) >= threshold) ? 255 : 0;   // 講義定義：g >= T 為白
     }
     return out;
 }
@@ -167,7 +169,7 @@ void ImageThreshold::autoThreshold()
     const int t = otsuThreshold(hist, total);
 
     int black = 0;
-    for (int i = 0; i <= t; ++i)
+    for (int i = 0; i < t; ++i)   // g < T 的才是黑
         black += hist[i];
 
     {

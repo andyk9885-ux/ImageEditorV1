@@ -13,6 +13,8 @@ qt_add_executable(ImageEditorV1
     mainwindow.cpp
     imagetransform.h
     imagetransform.cpp
+    imagethreshold.h
+    imagethreshold.cpp
 )
 
 target_link_libraries(ImageEditorV1 PRIVATE Qt6::Widgets)

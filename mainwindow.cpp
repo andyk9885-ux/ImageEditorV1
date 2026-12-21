@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "imagetransform.h"
+#include "imagethreshold.h"
 
 #include <QAction>
 #include <QApplication>
@@ -7,6 +8,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMenu>
+#include <QPainter>
 #include <QPixmap>
 #include <QTransform>
 #include <QLabel>
@@ -106,6 +108,24 @@ void MainWindow::createActions()
     m_geometryAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
     m_geometryAct->setStatusTip(tr("開啟幾何轉換視窗：鏡射、旋轉、另存"));
     connect(m_geometryAct, &QAction::triggered, this, &MainWindow::showGeometryTransform);
+
+    // V3：直方圖
+    m_histAct = new QAction(st->standardIcon(QStyle::SP_FileDialogListView), tr("直方圖(&H)..."), this);
+    m_histAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
+    m_histAct->setStatusTip(tr("統計原始影像的 256 灰階次數並畫成長條圖"));
+    connect(m_histAct, &QAction::triggered, this, &MainWindow::showHistogram);
+
+    // V3：二值化
+    m_binaryAct = new QAction(st->standardIcon(QStyle::SP_DialogApplyButton), tr("二值化(&B)"), this);
+    m_binaryAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
+    m_binaryAct->setStatusTip(tr("用自動閥值把影像轉成黑白二值影像"));
+    connect(m_binaryAct, &QAction::triggered, this, &MainWindow::binarizeImage);
+
+    // V3：二元閥值化視窗（挑戰）
+    m_thresholdAct = new QAction(st->standardIcon(QStyle::SP_FileDialogContentsView), tr("二元閥值化(&E)..."), this);
+    m_thresholdAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
+    m_thresholdAct->setStatusTip(tr("開啟二元閥值化視窗：拉桿調閥值、即時預覽、另存"));
+    connect(m_thresholdAct, &QAction::triggered, this, &MainWindow::showThresholdWindow);
 }
 
 void MainWindow::createMenus()
@@ -126,6 +146,10 @@ void MainWindow::createMenus()
     image->addAction(m_invertAct);
     image->addSeparator();
     image->addAction(m_geometryAct);
+    image->addSeparator();
+    image->addAction(m_histAct);        // V3
+    image->addAction(m_binaryAct);      // V3
+    image->addAction(m_thresholdAct);   // V3
 
     QMenu *view = menuBar()->addMenu(tr("檢視(&V)"));
     view->addAction(m_zoomInAct);
@@ -153,6 +177,10 @@ void MainWindow::createToolBar()
     tb->addSeparator();
     tb->addAction(m_geometryAct);
     tb->addSeparator();
+    tb->addAction(m_histAct);        // V3
+    tb->addAction(m_binaryAct);      // V3
+    tb->addAction(m_thresholdAct);   // V3
+    tb->addSeparator();
     tb->addAction(m_exitAct);
 }
 
@@ -175,10 +203,15 @@ void MainWindow::openImage()
     if (path.isEmpty())
         return;
 
+    loadImage(path);
+}
+
+bool MainWindow::loadImage(const QString &path)
+{
     QImage img(path);
     if (img.isNull()) {
         QMessageBox::warning(this, tr("開啟影像"), tr("無法載入 %1").arg(path));
-        return;
+        return false;
     }
     m_image = img.convertToFormat(QImage::Format_ARGB32);
     m_undoStack.clear();
@@ -191,6 +224,8 @@ void MainWindow::openImage()
     statusBar()->showMessage(tr("已載入 %1").arg(path), 3000);
     refreshView();
     updateActions();
+    refreshHistogramWindow();   // V3
+    return true;
 }
 
 void MainWindow::saveImage()
@@ -218,6 +253,7 @@ void MainWindow::undo()
     m_modified = !m_undoStack.isEmpty();
     refreshView();
     updateActions();
+    refreshHistogramWindow();   // V3
 }
 
 void MainWindow::rotateRight()
@@ -290,6 +326,57 @@ void MainWindow::showGeometryTransform()
     m_transformWin->activateWindow();
 }
 
+// ---------- V3：直方圖 ----------
+
+// 入口：統計 → 繪圖 → 顯示在可重用的直方圖視窗
+void MainWindow::showHistogram()
+{
+    if (m_image.isNull()) {
+        QMessageBox::information(this, tr("直方圖"), tr("請先開啟一張影像。"));
+        return;
+    }
+    if (!m_histWin) {
+        m_histWin = new QLabel(this, Qt::Window);   // 有 parent 但仍是獨立視窗
+        m_histWin->setWindowTitle(tr("直方圖"));
+        m_histWin->setAlignment(Qt::AlignCenter);
+        m_histWin->setStyleSheet("background-color: white;");
+    }
+    calcHist(m_image);
+    m_histWin->setPixmap(QPixmap::fromImage(drawHistogram()));
+    m_histWin->adjustSize();
+    m_histWin->show();
+    m_histWin->raise();
+    m_histWin->activateWindow();
+}
+
+// V3：二值化——用自動閥值處理目前影像，結果走 applyEdit() 所以可以復原
+void MainWindow::binarizeImage()
+{
+    if (m_image.isNull())
+        return;
+
+    const int t = computeThreshold();
+    applyEdit(makeBinary(m_image, t).convertToFormat(QImage::Format_ARGB32));
+    statusBar()->showMessage(tr("已二值化（自動閥值 T = %1）").arg(t), 3000);
+}
+
+// V3 挑戰：二元閥值化視窗入口，作法比照 showGeometryTransform()
+void MainWindow::showThresholdWindow()
+{
+    if (m_image.isNull()) {
+        QMessageBox::information(this, tr("二元閥值化"), tr("請先開啟一張影像。"));
+        return;
+    }
+    if (!m_thresholdWin)
+        m_thresholdWin = new ImageThreshold(this);
+
+    m_thresholdWin->setImage(m_image);   // 每次交接目前影像；主視窗影像不會被改
+    m_thresholdWin->show();
+    m_thresholdWin->raise();
+    m_thresholdWin->activateWindow();
+}
+
+
 // ---------- helpers ----------
 
 void MainWindow::applyEdit(const QImage &newImage)
@@ -301,6 +388,7 @@ void MainWindow::applyEdit(const QImage &newImage)
     m_modified = true;
     refreshView();
     updateActions();
+    refreshHistogramWindow();   // V3
 }
 
 void MainWindow::refreshView()
@@ -338,6 +426,9 @@ void MainWindow::updateActions()
     m_zoomOutAct->setEnabled(has);
     m_fitAct->setEnabled(has);
     m_geometryAct->setEnabled(has);
+    m_histAct->setEnabled(has);        // V3
+    m_binaryAct->setEnabled(has);      // V3
+    m_thresholdAct->setEnabled(has);   // V3
     m_undoAct->setEnabled(!m_undoStack.isEmpty());
 }
 
@@ -365,4 +456,108 @@ void MainWindow::closeEvent(QCloseEvent *event)
         event->accept();
     else
         event->ignore();
+}
+
+// ---------- V3 helpers ----------
+
+// 統計來源一律是原始影像 m_image，不是 refreshView() 裡縮放後的 QPixmap，
+// 所以放大／縮小畫面時直方圖不會改變。
+void MainWindow::calcHist(const QImage &image)
+{
+    ImageThreshold::histogram(image, m_hist);
+}
+
+// 用 QPainter 把 m_hist 畫成長條圖，回傳一張可直接顯示的 QImage
+QImage MainWindow::drawHistogram() const
+{
+    const int barW = 2;                    // 每個灰階畫 2 px 寬
+    const int left = 48, top = 44;
+    const int plotW = 256 * barW;          // 512
+    const int plotH = 220;
+    const int imgW = left + plotW + 16;
+    const int imgH = top + plotH + 40;
+
+    QImage canvas(imgW, imgH, QImage::Format_ARGB32);
+    canvas.fill(Qt::white);
+
+    QPainter p(&canvas);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+
+    int maxCount = 0;
+    long long total = 0;
+    for (int i = 0; i < 256; ++i) {
+        maxCount = qMax(maxCount, m_hist[i]);
+        total += m_hist[i];
+    }
+
+    // 標題：總像素數可直接對照 寬 x 高，是最快的驗錯判準
+    p.setPen(Qt::black);
+    p.drawText(QRect(0, 6, imgW, 18), Qt::AlignCenter,
+               tr("直方圖　總像素 = %1 × %2 = %3")
+                   .arg(m_image.width()).arg(m_image.height()).arg(total));
+    p.drawText(QRect(0, 24, imgW, 18), Qt::AlignCenter,
+               tr("最高次數 = %1　自動閥值 T = %2").arg(maxCount).arg(computeThreshold()));
+
+    // 座標軸
+    p.setPen(QPen(Qt::darkGray, 1));
+    p.drawLine(left - 1, top, left - 1, top + plotH);
+    p.drawLine(left - 1, top + plotH, left + plotW, top + plotH);
+
+    // 長條
+    if (maxCount > 0) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(60, 80, 160));
+        for (int i = 0; i < 256; ++i) {
+            if (m_hist[i] == 0)
+                continue;
+            const int h = qMax(1, int(qRound(double(m_hist[i]) / maxCount * plotH)));
+            p.drawRect(left + i * barW, top + plotH - h, barW, h);
+        }
+    }
+
+    // 閥值位置（紅色虛線）
+    const int t = computeThreshold();
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(Qt::red, 1, Qt::DashLine));
+    p.drawLine(left + t * barW, top, left + t * barW, top + plotH);
+
+    // 刻度文字
+    p.setPen(Qt::black);
+    const int ticks[] = {0, 64, 128, 192, 255};
+    for (int v : ticks)
+        p.drawText(QRect(left + v * barW - 20, top + plotH + 4, 40, 16),
+                   Qt::AlignCenter, QString::number(v));
+    p.drawText(QRect(0, top - 2, left - 4, 16), Qt::AlignRight | Qt::AlignVCenter,
+               QString::number(maxCount));
+    p.drawText(QRect(0, top + plotH - 14, left - 4, 16), Qt::AlignRight | Qt::AlignVCenter,
+               QStringLiteral("0"));
+    p.drawText(QRect(0, imgH - 20, imgW, 16), Qt::AlignCenter, tr("灰階值 (0–255)"));
+
+    p.end();
+    return canvas;
+}
+
+// 由直方圖求閥值；實際演算法放在 ImageThreshold，主視窗與閥值化視窗共用同一份
+int MainWindow::computeThreshold() const
+{
+    if (m_image.isNull())
+        return 128;
+    int hist[256];
+    ImageThreshold::histogram(m_image, hist);
+    return ImageThreshold::otsuThreshold(hist, m_image.width() * m_image.height());
+}
+
+QImage MainWindow::makeBinary(const QImage &image, int threshold) const
+{
+    return ImageThreshold::binarize(image, threshold);
+}
+
+// 原圖內容變了（編輯／復原／重新開檔）才重畫；單純縮放畫面不會呼叫到這裡
+void MainWindow::refreshHistogramWindow()
+{
+    if (!m_histWin || !m_histWin->isVisible() || m_image.isNull())
+        return;
+    calcHist(m_image);
+    m_histWin->setPixmap(QPixmap::fromImage(drawHistogram()));
+    m_histWin->adjustSize();
 }
